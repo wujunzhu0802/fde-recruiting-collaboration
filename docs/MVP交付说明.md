@@ -5,8 +5,8 @@
 ## 五项要求对应实现
 
 1. **FastAPI**：`mvp/app.py`，注册登录、知识页增改、知识图谱、问答、运行追踪、租户订阅、用户管理与审计接口；Pydantic输入约束，SQLite持久化。`/docs`是OpenAPI交互文档，`/openapi.json`是接口契约。
-2. **Harness**：`mvp/rag.py`和`mvp/evaluate.py`。运行步骤是授权→只读检索→生成或明确摘录→引用校验；每次至多1次模型调用、4个证据块、20秒模型超时、900输出token。不提供生产写入工具。失败进入原文摘录，依据不足明确拒答，保留逐步轨迹及审计。这里Harness指Agent运行与评估框架，不是Harness商业CI/CD产品。
-3. **知识库**：Wiki纯文本/Markdown原文编辑，乐观版本锁；500字符分块、80字符重叠，以本地TF-IDF中文双字词向量余弦进行RAG；文档标签和Wiki引用形成图谱；OpenAI兼容HTTPS LLM适配器。当前不是云端语义Embedding或Neo4j推理引擎。未配置API Key时清楚显示`extractive`，不冒充LLM生成；真正调用模型需配置环境变量。
+2. **Harness**：`mvp/rag.py`和`mvp/evaluate.py`。运行步骤是授权→只读检索→生成或明确摘录→引用校验，每次至多1次模型调用和4个证据块。Ollama 请求超时为55秒，输出上限250 token。HTTPS 供应商请求超时为20秒，输出上限900 token。失败进入原文摘录，依据不足明确拒答，保留逐步轨迹及审计。
+3. **知识库**：Wiki纯文本/Markdown原文编辑，乐观版本锁；500字符分块、80字符重叠，以本地TF-IDF中文双字词向量余弦进行RAG；文档标签和Wiki引用形成图谱。支持本机 Ollama 和 OpenAI 兼容 HTTPS 供应商。未配置模型时显示`extractive`并返回原文摘录。
 4. **权限**：密码scrypt加盐，8小时不透明令牌（仅存SHA256），HttpOnly/SameSite Cookie或Bearer；后端每次读取当前用户权限。SaaS管理员管理租户与订阅；组织管理员管理本租户Wiki与用户；成员可问答；访客只读Wiki。基础用户每日20次问答、只读基础页；专业用户每日200次并可读取专业知识。租户与层级在检索前过滤，图谱也按同一权限过滤。SaaS管理员没有默认读取各组织知识正文的接口。
 5. **网址部署**：已运行真实FastAPI进程，并通过独立Cloudflare Quick Tunnel暴露HTTPS；当前地址及公网实际检查见`mvp-deployment.json`。这是依赖本机进程的临时演示，不是7×24云托管。根目录Dockerfile和render.yaml提供长期部署配置，但尚未使用外部云账户部署。
 
@@ -25,7 +25,11 @@ python -m uvicorn mvp.app:app --host 127.0.0.1 --port 8088
 
 首次启动前可设置 `MVP_ADMIN_EMAIL` 和 `MVP_ADMIN_PASSWORD`；已有管理员时环境变量不会重置其密码。HTTPS部署设置 `MVP_SECURE_COOKIES=1`。本地HTTP调试保持0。数据库默认 `runtime/mvp/data.sqlite`，可用 `MVP_DB` 指向持久卷。
 
-LLM选项：`MVP_LLM_API_KEY`、`MVP_LLM_BASE_URL`（仅HTTPS、OpenAI兼容Chat Completions）、`MVP_LLM_MODEL`。不要把密钥放前端或提交Git。服务不会自动读取`.env`；示例是配置清单，应通过运行环境注入。当前实际演示没有API Key，运行的是本地RAG+摘录；模型适配器的成功、超时和非法引用路径使用测试替身验证，尚未执行真实模型评估。
+启用 Ollama 时，先启动本机 Ollama 服务并运行 `ollama pull qwen2.5:1.5b`，再在启动 FastAPI 的 PowerShell 中设置 `$env:MVP_OLLAMA_MODEL='qwen2.5:1.5b'`。FastAPI 通过回环地址 `127.0.0.1:11434` 请求 Ollama。此配置优先，公网隧道只转发 FastAPI。
+
+使用 OpenAI 兼容供应商时，通过运行环境注入 `MVP_LLM_API_KEY`、`MVP_LLM_BASE_URL`（HTTPS）和 `MVP_LLM_MODEL`。示例配置中的 `.env` 项需手动注入运行环境。
+
+公网演示可用 `python -m mvp.smoke <HTTPS地址> --expect-llm` 复验。脚本检查 Secure Cookie、权限、Wiki、图谱和真实生成模式，并刷新部署记录。
 
 ## 评估与已知限制
 
@@ -34,7 +38,7 @@ python -m mvp.evaluate
 node --check mvp/web/app.js
 ```
 
-实际结果见`mvp-evaluation.json`，覆盖19项ASGI集成测试。真实模型效果、浏览器视觉/交互走查、Docker镜像构建及Render云上线尚未验证。当前执行环境缺少可用的浏览器控制接口，因此只执行HTTP接口与前端语法检查，不宣称完成浏览器端验收。
+自动化结果见 `mvp-evaluation.json`，公网和真实 Ollama 的执行结果见 [FDE 测试报告](fde-test-report-2026-12-03.md)。Docker 镜像构建、Render 云上线和真实客户验收仍待验证。
 
 知识来源为此前合成访谈与规则分析的人工整理，种子文档标注合成性质。当前Wiki只保存最新正文和版本号，历史问答保留当时证据片段；没有完整Wiki修订历史。备份、保留期限、监控值守、配额计费、防注册滥用及可观测性完善后才适合正式生产。
 

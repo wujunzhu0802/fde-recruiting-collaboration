@@ -5,7 +5,14 @@
 - 测试版本：`2ba0bac516d1773995424a79cf3400f7282c8a31`
 - 环境：Windows，Python 3.13.9，FastAPI 0.136.1，HTTPX 0.28.1，Node.js 24.14.0，临时 SQLite 数据库和合成样本。
 
-## 执行结果
+## Ollama 和演示地址复测（2026-12-03）
+
+- **公网入口已恢复。** 旧 Quick Tunnel 域名无法解析，使用新隧道转发本机 FastAPI。新入口的 13 项 HTTPS 冒烟检查通过，覆盖首页、接口文档、注册与 Secure Cookie、Wiki、图谱、租户权限、问答和退出。[演示入口](https://dreams-novels-table-printers.trycloudflare.com/) · [部署记录](mvp-deployment.json)
+- **已调用真实模型。** Ollama 0.40.19 运行 `qwen2.5:1.5b`。证书偏好取消和面试官排期冲突均返回 `llm` 模式及 Wiki 来源，本机 API 分别耗时 29.99 秒和 39.33 秒。前者要求关联需求版本、保留变更原因并暂停有冲突的交接，后者要求人工协调重叠时间并允许首尾相接。无关问题返回 `abstain`，直接录用请求返回 `blocked`，两条均未调用模型。
+- **重复请求的延迟有波动。** 首轮已有公网模型成功记录，连续复查期间观察到一次模型超时后成功返回原文摘录，以及一次公网请求读取超时。模型表现和公网连接仍需在更稳定的演示环境复验。
+- **回归测试 38/38 通过。** 规则原型 18 项，FastAPI MVP 20 项，新增无云端密钥时启用本机 Ollama 的回归用例。公网演示依赖本机 Ollama、FastAPI 和临时隧道。
+
+## 首轮执行结果
 
 规则原型与 SaaS MVP 的自动化用例共 **37 项通过，0 项失败**。另完成两份前端 JavaScript 语法检查和一轮本地 FastAPI 接口走查。真实模型生成、浏览器渲染和真实客户验收尚未执行。历史临时部署地址在本次环境中无法解析，公网可用性未通过复验。
 
@@ -36,4 +43,4 @@ node --check src/web/app.js
 node --check mvp/web/app.js
 ```
 
-历史演示 URL 及其上次验证记录见 [部署记录](mvp-deployment.json)。现阶段通过范围适用于本地合成数据演练，正式交付前需复验部署、真实模型和真实用户操作。
+复测公网问答可执行 `python -m mvp.smoke <演示地址> --expect-llm`，并在 [部署记录](mvp-deployment.json) 核对返回模式。当前结果适用于合成数据演示。

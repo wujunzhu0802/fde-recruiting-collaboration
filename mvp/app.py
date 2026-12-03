@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .db import Database, password_hash, verify
-from .rag import run_harness
+from .rag import llm_configured, run_harness
 
 ROOT=Path(__file__).resolve().parent
 
@@ -104,7 +104,7 @@ def create_app(db_path=None):
         return dict(token=token,user={k:user[k] for k in ('id','email','tenant_id','role','tier')})
 
     @app.get('/api/health')
-    def health():return dict(ok=True,version='2.0.0',framework='FastAPI',llm_configured=bool(os.getenv('MVP_LLM_API_KEY')))
+    def health():return dict(ok=True,version='2.0.0',framework='FastAPI',llm_configured=llm_configured())
 
     @app.post('/api/signup',status_code=201)
     def signup(body:Signup,response:Response):

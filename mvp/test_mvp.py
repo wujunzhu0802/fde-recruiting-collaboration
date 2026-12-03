@@ -13,7 +13,7 @@ from mvp.rag import run_harness
 class MVPTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
-        self.env=patch.dict(os.environ,{'MVP_LLM_API_KEY':'','MVP_SECURE_COOKIES':'0'})
+        self.env=patch.dict(os.environ,{'MVP_LLM_API_KEY':'','MVP_OLLAMA_MODEL':'','MVP_SECURE_COOKIES':'0'})
         self.env.start()
         self.app=create_app(Path(self.temp.name)/'test.sqlite')
         self.client=TestClient(self.app).__enter__()
@@ -40,6 +40,15 @@ class MVPTests(unittest.TestCase):
 
     def test_authentication_not_role_header(self):
         self.assertEqual(self.client.get('/api/wiki',headers={'Authorization':'Bearer invalid','X-Demo-Role':'saas_admin'}).status_code,401)
+
+    def test_ollama_provider_without_cloud_key(self):
+        with patch.dict(os.environ,{'MVP_OLLAMA_MODEL':'qwen2.5:1.5b'}), patch('mvp.rag.ollama_chat') as chat:
+            chat.side_effect=lambda model,messages,sources:dict(answer='根据 Wiki 处理。',source_ids=[sources[0]['id']])
+            self.assertTrue(self.client.get('/api/health').json()['llm_configured'])
+            response=self.post('/ask',{'question':'证书偏好取消后如何处理旧版面试反馈？'},self.a)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json()['mode'],'llm')
+            self.assertEqual(chat.call_args.args[0],'qwen2.5:1.5b')
 
     def test_password_and_session_storage(self):
         with self.app.state.db.connection() as db:
