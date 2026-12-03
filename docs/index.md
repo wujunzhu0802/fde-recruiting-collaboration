@@ -18,6 +18,7 @@
 
 ## 附件
 
+- [2026-12-03 FDE 测试报告](fde-test-report-2026-12-03.md)
 - [访谈原文与36事实台账](interviews-and-evidence.md)
 - [原始在线采集JSON](evidence/interviews.json)
 - [9次验收、评审、交接与事件问答](virtual-reviews.md) / [原始JSON与调用审计](evidence/virtual-reviews.json)
