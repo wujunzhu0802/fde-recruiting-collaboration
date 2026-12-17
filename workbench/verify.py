@@ -63,6 +63,8 @@ with TestClient(app) as c:
     # knowledge / harness
     kb = c.get('/api/knowledge', params=q(t)).json()
     check('kb basic accessible', len(kb) >= 4)
+    check('kb expanded', len(kb) >= 8)
+    check('kb external sources', sum(1 for p in kb if p.get('source_url')) >= 4)
     check('kb pro hidden for consultant', all(p['tier'] != 'pro' for p in kb))
     kb_q = c.get('/api/knowledge', params=q(tokens['quality'])).json()
     check('kb pro visible for quality', any(p['tier'] == 'pro' for p in kb_q))

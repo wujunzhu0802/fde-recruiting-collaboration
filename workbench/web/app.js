@@ -357,7 +357,9 @@ function renderKB() {
   $('#kb-list').innerHTML = state.kb.map(p => `<div class="card kb-card">
     <div class="card-top"><b>${esc(p.title)}</b><span class="badge ${p.tier === 'pro' ? 'preferred' : 'confirmed'}">${p.tier === 'pro' ? '专业' : '基础'}</span></div>
     <p>${esc(p.body)}</p><div>${(p.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-    <div class="card-meta">${esc(p.id)} · ${esc(p.tier)}</div></div>`).join('');
+    <div class="card-meta">${esc(p.id)} · ${esc(p.tier)}${p.source_url
+      ? ` · <a href="${esc(p.source_url)}" target="_blank" rel="noopener">来源链接</a>`
+      : (p.source_label ? ` · ${esc(p.source_label)}` : '')}</div></div>`).join('');
 }
 $('#ask-btn').addEventListener('click', async () => {
   const q = $('#ask-input').value.trim(); if (!q) { toast('请输入问题'); return; }
@@ -365,7 +367,12 @@ $('#ask-btn').addEventListener('click', async () => {
     const d = await api('/api/ask', { method:'POST', body:{ question:q } });
     $('#ask-answer').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:8px;gap:8px"><b>${esc(d.mode)}</b><span class="muted">${d.sources.length} 条出处</span></div>
       <div style="white-space:pre-wrap;font-size:12.5px">${esc(d.answer)}</div>
-      ${d.sources.map(s => `<div class="card-meta" style="margin-top:8px">出处：${esc(s.page_id)} ${esc(s.title)} · 匹配 ${s.score}</div>`).join('')}`;
+      ${d.sources.map(s => {
+        const src = s.source_url
+          ? ` · <a href="${esc(s.source_url)}" target="_blank" rel="noopener">${esc(s.source_label || '查看来源')}</a>`
+          : (s.source_label ? ` · ${esc(s.source_label)}` : '');
+        return `<div class="card-meta" style="margin-top:8px">出处：${esc(s.page_id)} ${esc(s.title)} · 匹配 ${s.score}${src}</div>`;
+      }).join('')}`;
     $('#ask-trace').innerHTML = (d.trace || []).map(t => `<div class="trace-step ${t.ok ? 'ok' : 'no'}">
       <span class="n">${t.step}</span><div><b>${esc(t.name)}</b><small>${esc(t.detail)}</small></div></div>`).join('');
   } catch (err) { toast(err.message); }
