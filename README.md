@@ -1,5 +1,18 @@
 # 需求有据：招聘需求澄清与面试协同
 
+## 招聘协同工作台（可演示系统）
+
+针对项目概述的核心问题——**必备条件与偏好条件混写、面试反馈无法对照需求**——仓库新增 `workbench/`：一个可本机运行、可公网部署的 Web 工作台，完整演示「岗位需求澄清 → 面试反馈对照 → 排期核对 → 人工确认」闭环。
+
+```powershell
+python -m pip install -r workbench/requirements.txt
+python -m workbench.start          # 默认 8000 端口；或设置 PORT 环境变量
+```
+
+打开 `http://127.0.0.1:8000`，用登录页的一键填入体验五个演练角色（招聘顾问、排期协调员、质量复核、客户岗位负责人、系统工程师）。系统自带一张合成岗位简报，直接展示三类典型问题：待澄清条件、引用旧版本的反馈、面试官排期重叠；可编辑条件、运行核对、并以质量/客户身份执行确认或退回。知识问答走固定 Harness 四步轨迹，未接模型时明确返回原文摘录。验证：`python -m workbench.verify`（31 项）。
+
+工作台复用 `src/engine.py` 的确定性规则，采用 FastAPI + SQLite + 原生前端；只用合成数据，不做候选人录用决策、不读真实简历。部署与镜像见 `workbench/Dockerfile`、`workbench/start.py`。
+
 **2026-11-19新增 SaaS MVP**：[五项交付说明](docs/MVP交付说明.md)。新模块位于 `mvp/`，包括 FastAPI、Agent Harness、RAG与LLM适配器、Wiki及关系图谱、后端租户/角色/层级权限。实际部署状态见 [部署记录](docs/mvp-deployment.json)。旧版无AI流程与规则原型保留作为现状基线；新MVP默认未配置LLM时明确采用原文摘录。
 
 [打开 MVP 临时演示](https://dreams-novels-table-printers.trycloudflare.com/) · [FastAPI 接口文档](https://dreams-novels-table-printers.trycloudflare.com/docs)。可自行注册组织。演示问答已接入本机 Ollama，网址依赖本机服务和临时隧道持续运行。

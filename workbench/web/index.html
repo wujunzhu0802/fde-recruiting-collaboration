@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>招聘协同工作台 · 需求澄清与面试协同</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div id="auth" class="auth-wrap">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="brand-mark">FSG</div>
+      <div>
+        <h1>招聘协同工作台</h1>
+        <p>需求澄清与面试协同 · 合成演练</p>
+      </div>
+    </div>
+    <div class="auth-intro">
+      <strong>把「必备条件」和「偏好条件」说清楚，让每一条面试反馈都对准需求。</strong>
+      <span>围绕岗位简报 → 反馈对照 → 排期核对 → 人工确认的完整闭环</span>
+    </div>
+    <form id="login-form">
+      <label>邮箱<input id="login-email" type="email" value="consultant@fde.demo" required autocomplete="username"></label>
+      <label>密码<input id="login-pass" type="password" value="Consult12345" required autocomplete="current-password"></label>
+      <button class="btn-primary" type="submit">进入工作台</button>
+    </form>
+    <div class="demo-box">
+      <div class="demo-title">演示账号（点击填入）</div>
+      <div id="demo-accounts"></div>
+    </div>
+    <p class="foot-note">仅合成数据 · 不做候选人录用决策 · 不读取真实简历</p>
+  </div>
+</div>
+
+<div id="shell" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="side-brand"><span class="brand-mark sm">FSG</span><div>招聘协同工作台<small>fsg-recruiting</small></div></div>
+    <nav>
+      <button data-page="overview" class="active"><span>◫</span>工作台概览</button>
+      <button data-page="brief"><span>▤</span>岗位需求澄清</button>
+      <button data-page="feedback"><span>◈</span>面试反馈对照</button>
+      <button data-page="schedule"><span>▦</span>排期核对</button>
+      <button data-page="knowledge"><span>❓</span>知识库问答</button>
+      <button data-page="audit"><span>▣</span>审计与轨迹</button>
+    </nav>
+    <div class="side-foot">
+      <div class="identity" id="identity"></div>
+      <span class="role-tag" id="role-tag"></span>
+      <button id="logout" class="logout">退出登录</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><h2 id="page-title">工作台概览</h2><p id="page-sub"></p></div>
+      <div class="top-meta"><span class="pill" id="rule-pill"></span><span class="pill ghost" id="mode-pill">合成演练</span></div>
+    </header>
+
+    <section id="page-overview" class="page">
+      <div class="hero">
+        <div>
+          <h3>从杂乱需求到可交接的清晰简报</h3>
+          <p>这个项目要解决的核心问题：必备条件与偏好条件混写，面试反馈无法对照需求。工作台把每一步核对都留痕，结论必须由人工确认。</p>
+        </div>
+        <div class="hero-stat"><b id="stat-reviews">0</b><span>核对单</span></div>
+        <div class="hero-stat"><b id="stat-audits">0</b><span>审计记录</span></div>
+      </div>
+      <div class="flow">
+        <div class="flow-step"><span>1</span><b>需求澄清</b><small>必备 / 偏好 / 待澄清</small></div>
+        <div class="arrow">→</div>
+        <div class="flow-step"><span>2</span><b>反馈对照</b><small>版本 + 条件编号</small></div>
+        <div class="arrow">→</div>
+        <div class="flow-step"><span>3</span><b>排期核对</b><small>面试官占用</small></div>
+        <div class="arrow">→</div>
+        <div class="flow-step"><span>4</span><b>人工确认</b><small>阻断不可通过</small></div>
+      </div>
+      <div class="section-head"><h3>核对单</h3><button class="btn-primary sm" data-goto="brief">+ 新建核对</button></div>
+      <div id="review-list" class="card-list"></div>
+    </section>
+
+    <section id="page-brief" class="page" hidden>
+      <div class="notice">岗位简报的每条条件都要区分 <b>必备</b>、<b>偏好</b> 或 <b>待澄清</b>，并标注原文出处。偏好不能在未经负责人确认时升级为硬要求。</div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h3>编辑岗位简报</h3><span class="muted">以合成岗位 JOB-FSG-2026-014 为基础</span></div>
+          <div id="brief-form"></div>
+          <button class="btn-primary" id="run-check">运行核对并生成核对单</button>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>核对结果</h3><span class="muted">规则引擎 · 确定性 · 无模型评分</span></div>
+          <div id="check-result" class="result-box"><p class="muted">在左侧编辑并运行核对，结果会显示在这里。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-feedback" class="page" hidden>
+      <div class="notice">每条面试反馈必须引用<b>当前岗位版本</b>、<b>条件编号</b>和<b>记录位置</b>；旧版本反馈不会覆盖新需求，而是转人工核对。</div>
+      <div id="feedback-view"></div>
+    </section>
+
+    <section id="page-schedule" class="page" hidden>
+      <div class="notice">同一面试官的时间不得重叠（首尾相接允许）。发现冲突交给排期协调员，系统不自动发邀请。</div>
+      <div id="schedule-view"></div>
+    </section>
+
+    <section id="page-knowledge" class="page" hidden>
+      <div class="notice">知识问答走固定 Harness 轨迹：<b>授权 → 只读检索 → 原文摘录 → 引用校验</b>。未接模型时明确返回摘录，依据不足则拒答。</div>
+      <div class="ask-box">
+        <input id="ask-input" placeholder="例如：必备条件和偏好条件应该怎么区分？">
+        <button class="btn-primary" id="ask-btn">提问</button>
+      </div>
+      <div class="ask-hint">试试：面试反馈怎样对照需求？ / 排期冲突怎么处理？ / 阻断问题能确认通过吗？</div>
+      <div class="two-col">
+        <div class="panel"><div class="panel-head"><h3>回答与出处</h3></div><div id="ask-answer" class="result-box"><p class="muted">提问后显示原文摘录与引用。</p></div></div>
+        <div class="panel"><div class="panel-head"><h3>Harness 轨迹</h3></div><div id="ask-trace" class="result-box"></div></div>
+      </div>
+      <div class="section-head"><h3>知识库（合成访谈要点）</h3></div>
+      <div id="kb-list" class="card-list"></div>
+    </section>
+
+    <section id="page-audit" class="page" hidden>
+      <div class="notice">所有操作记录演练身份、时间、规则版本与输入摘要；修改需新建记录，旧单与退回原因保留。</div>
+      <div class="panel"><div class="panel-head"><h3>审计日志</h3></div><div id="audit-list"></div></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
