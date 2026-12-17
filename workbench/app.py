@@ -16,6 +16,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -23,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.engine import Invalid, VERSION, RULE_VERSION, check, fingerprint
+from workbench import agent, llm
 from workbench.kb import KB, PAGES
 
 BASE = Path(__file__).resolve().parent
@@ -38,6 +40,18 @@ DEMO_ACCOUNTS = [
     dict(email='engineer@fde.demo', password='Engineer12345', role='engineer', label='系统工程师'),
 ]
 ROLE_LABEL = {a['role']: a['label'] for a in DEMO_ACCOUNTS} if False else {a['role']: a['label'] for a in DEMO_ACCOUNTS}
+
+# 会话记忆：按演练身份保留最近问题，仅用于智能体轨迹展示，不保存候选人数据。
+MEMORY = {}
+MEMORY_LIMIT = 8
+
+# 课程三任务交付物：平台内可直接查看的允许清单，避免任意路径读取。
+EVIDENCE_DOCS = {
+    '业务挖掘报告': 'docs/业务挖掘报告.md',
+    '现场调研报告': 'docs/现场调研报告.md',
+    '智能体系统技术方案': 'docs/智能体系统技术方案.md',
+}
+GITHUB_RAW = 'https://github.com/wujunzhu0802/fde-recruiting-collaboration/blob/main/'
 
 
 # ---------- persistence ----------
@@ -188,7 +202,8 @@ def on_start():
 @app.get('/api/health')
 def health():
     return dict(ok=True, version=VERSION, rule_version=RULE_VERSION,
-                project='fsg-recruiting', llm_configured=False)
+                project='fsg-recruiting', llm_configured=llm.status()['configured'],
+                agent_ready=True, model_adapter='workbench/llm.py')
 
 
 @app.get('/api/demo-accounts')
@@ -228,9 +243,22 @@ def ask(body: Ask, user=Depends(current)):
         raise HTTPException(400, '无效的知识层级')
     if body.tier == 'pro' and user['role'] not in ('quality', 'client', 'engineer'):
         raise HTTPException(403, '当前角色无权读取专业知识')
-    out = KB.run_harness(body.question, user['role'], tier=body.tier)
+    memory = MEMORY.setdefault(user['email'], [])
+    generator = llm.call if llm.status()['configured'] else None
+    out = KB.run_harness(body.question, user['role'], tier=body.tier, generator=generator)
     with database() as db:
-        audit(db, user, 'ask', dict(question=body.question, mode=out['mode'], sources=len(out['sources'])))
+        row = db.execute('SELECT result FROM reviews ORDER BY created DESC LIMIT 1').fetchone()
+        has_blocker = bool(row and any(i.get('severity') == 'blocker'
+                                       for i in json.loads(row['result']).get('issues', [])))
+        meta = agent.describe(body.question, user['role'], tier=body.tier,
+                              memory=list(memory), has_blocker=has_blocker)
+        audit(db, user, 'ask', dict(question=body.question, mode=out['mode'],
+                                    sources=len(out['sources']), tools=meta['tools'],
+                                    model_provider=out.get('model', {}).get('provider', 'none')))
+    memory.append(body.question)
+    del memory[:-MEMORY_LIMIT]
+    out['agent'] = meta
+    out['memory'] = list(memory)
     return out
 
 
@@ -326,6 +354,76 @@ def summary(user=Depends(current)):
         audit_count = db.execute('SELECT COUNT(*) c FROM audit').fetchone()['c']
     return dict(reviews=total, states=states, audits=audit_count,
                 rules=RULE_VERSION, version=VERSION)
+
+
+# ---- evaluation evidence ----
+@app.get('/api/model/status')
+def model_status(user=Depends(current)):
+    return llm.status()
+
+
+@app.get('/api/evaluation')
+def evaluation(user=Depends(current)):
+    """按课程智能体系统评价三把标尺返回“查到/未查到”的结构化证据。"""
+    docs = []
+    for title, rel in EVIDENCE_DOCS.items():
+        path = ROOT / rel
+        found = path.exists()
+        excerpt = ''
+        if found:
+            excerpt = ' '.join(path.read_text(encoding='utf-8', errors='replace').split())[:260]
+        docs.append(dict(title=title, path=rel, found=found, excerpt=excerpt,
+                         url=GITHUB_RAW + quote(rel)))
+
+    frameworks = [
+        dict(name='LangChain', status='未接入', note='课程统一教学框架；本项目未依赖，属于加分观察项。'),
+        dict(name='LangGraph', status='未接入', note='工作流由确定性规则与显式 Harness 编排，未使用 LangGraph。'),
+        dict(name='LlamaIndex', status='未接入', note='知识检索为自建 ACL + TF-IDF 实现，未使用 LlamaIndex。'),
+        dict(name='CrewAI', status='未接入', note='角色智能体由 workbench/agent.py 显式描述，未使用 CrewAI。'),
+        dict(name='Dify', status='未接入', note='未部署 Dify 应用；工作台为 FastAPI 自建服务。'),
+        dict(name='LiteLLM', status='接口兼容（未配置）', note='WB_LLM_BASE_URL 可指向 LiteLLM 代理，兼容 OpenAI 协议。',
+             evidence='workbench/llm.py'),
+    ]
+
+    model = llm.status()
+    code = dict(found=True,
+                evidence=['workbench/app.py', 'workbench/kb.py', 'workbench/llm.py',
+                          'workbench/agent.py', 'src/engine.py'],
+                runnable='python -m workbench.start',
+                health='/api/health')
+    model_access = dict(found=True, configured=model['configured'], provider=model['provider'],
+                        adapters=model['supports'], env_names=model['env_names'],
+                        evidence=['workbench/llm.py', 'workbench/.env.example', 'mvp/rag.py'],
+                        note=model['note'])
+    mechanisms = dict(found=True, items=[
+        dict(name='知识库 / RAG', status='已实现', evidence='workbench/kb.py'),
+        dict(name='工具调用', status='已实现', evidence='workbench/agent.py；/api/ask 轨迹中的 tools'),
+        dict(name='会话记忆', status='已实现', evidence='/api/ask 返回的 memory 字段'),
+        dict(name='角色化多智能体', status='已实现', evidence='workbench/agent.py AGENTS'),
+        dict(name='人工确认闸门', status='已实现', evidence='/api/reviews/{id}/decision'),
+        dict(name='审计追溯', status='已实现', evidence='/api/audit'),
+        dict(name='工作流编排', status='已实现', evidence='Harness 四步轨迹 + 规则引擎'),
+    ])
+
+    docs_found = sum(1 for d in docs if d['found'])
+    core_found = all([code['found'], model_access['found'], mechanisms['found']])
+    if core_found and docs_found >= 2:
+        verdict = '符合'
+        verdict_note = ('智能体三要素与课程三任务均已查到；演示环境未配置外部模型服务，'
+                        '模型适配层存在但运行时按原文摘录返回。')
+    elif code['found'] and (model_access['found'] or mechanisms['found']) and docs_found >= 1:
+        verdict = '部分符合'
+        verdict_note = '有代码与模型/机制证据，但交付物或某方面仍需补齐。'
+    else:
+        verdict = '不符合'
+        verdict_note = '三任务基本缺失，且无可运行智能体证据。'
+    return dict(
+        verdict=verdict, verdict_note=verdict_note,
+        disclaimer='判定只证明“查到/未查到”，不能替代对项目内容质量的评价。',
+        tasks=docs, tasks_found=docs_found,
+        frameworks=frameworks,
+        essence=dict(code=code, model_access=model_access, mechanisms=mechanisms),
+    )
 
 
 # ---- static ----

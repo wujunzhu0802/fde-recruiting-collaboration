@@ -113,7 +113,7 @@ class KnowledgeBase:
             step = 80
             for i, start in enumerate(range(0, len(body), step)):
                 chunk = body[start:start + 120]
-                self.chunks.append(dict(page_id=page['id'], title=page['title'],
+                self.chunks.append(dict(id=f"{page['id']}:{i}", page_id=page['id'], title=page['title'],
                                         tier=page['tier'], tags=page['tags'], text=chunk,
                                         source_label=page.get('source_label', ''),
                                         source_url=page.get('source_url', ''), chunk=i))
@@ -146,7 +146,7 @@ class KnowledgeBase:
         scored.sort(reverse=True)
         return [dict(self.chunks[i], score=round(s, 4)) for s, i in scored[:top_k]]
 
-    def run_harness(self, question, role, tier='basic', allowed_roles=None):
+    def run_harness(self, question, role, tier='basic', allowed_roles=None, generator=None):
         """固定四步轨迹：授权 → 只读检索 → 摘录/拒答 → 引用校验。"""
         allowed_roles = allowed_roles or {'consultant', 'coordinator', 'quality', 'client', 'engineer', 'viewer'}
         trace = []
@@ -157,15 +157,35 @@ class KnowledgeBase:
             return dict(trace=trace, mode='blocked', answer='当前角色无权访问知识库。',
                         sources=[], rule_version=RULE_VERSION)
         hits = self.retrieve(question, tier=tier)
-        trace.append(dict(step=2, name='只读检索', detail=f'检索到 {len(hits)} 个证据块', ok=True))
+        trace.append(dict(step=2, name='只读检索',
+                          detail=f'工具 kb.search 命中 {len(hits)} 个证据块', ok=True, tool='kb.search'))
         if not hits:
             trace.append(dict(step=3, name='生成/摘录', detail='依据不足，明确拒答', ok=False))
             trace.append(dict(step=4, name='引用校验', detail='无引用可校验', ok=False))
             return dict(trace=trace, mode='extractive', answer='现有知识库不足以回答这个问题，请转人工核对。',
                         sources=[], rule_version=RULE_VERSION)
-        answer = '\n\n'.join('【%s】%s' % (h['title'], h['text']) for h in hits)
-        trace.append(dict(step=3, name='生成/摘录', detail='未接模型，返回原文摘录', ok=True))
-        trace.append(dict(step=4, name='引用校验', detail='每条摘录均带知识页编号', ok=True))
+        evidence = [dict(id=h['id'], title=h['title'], text=h['text']) for h in hits]
+        extractive = '\n\n'.join('【%s】%s' % (h['title'], h['text']) for h in hits)
+        answer, mode = extractive, 'extractive'
+        model_meta = dict(used=False, provider='none', reason='未配置模型服务，返回原文摘录')
+        if generator:
+            try:
+                out = generator(question, evidence)
+                ids = out.get('source_ids') or []
+                if not isinstance(out.get('answer'), str) or not ids or not set(ids) <= {e['id'] for e in evidence}:
+                    raise ValueError('模型引用未通过校验')
+                answer = out['answer']
+                mode = 'llm'
+                model_meta = dict(used=True, provider=out.get('provider', 'model'),
+                                  model=out.get('model', ''), reason='引用校验通过')
+            except Exception as exc:
+                model_meta['reason'] = f'模型调用或引用校验失败，降级为摘录：{exc}'
+        trace.append(dict(step=3, name='生成/摘录',
+                          detail=('模型生成' if mode == 'llm' else '原文摘录：' + model_meta['reason']),
+                          ok=True, tool='model.generate' if mode == 'llm' else 'extractive'))
+        trace.append(dict(step=4, name='引用校验',
+                          detail=('模型引用均属于已检索证据' if mode == 'llm' else '每条摘录均带知识页编号'),
+                          ok=True, tool='citation.validate'))
         sources_map = {}
         for h in hits:
             item = dict(page_id=h['page_id'], title=h['title'], score=h['score'],
@@ -175,8 +195,8 @@ class KnowledgeBase:
             if prev is None or item['score'] > prev['score']:
                 sources_map[h['page_id']] = item
         sources = list(sources_map.values())
-        return dict(trace=trace, mode='extractive', answer=answer, sources=sources,
-                    rule_version=RULE_VERSION)
+        return dict(trace=trace, mode=mode, answer=answer, sources=sources,
+                    model=model_meta, rule_version=RULE_VERSION)
 
 
 KB = KnowledgeBase()

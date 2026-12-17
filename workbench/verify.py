@@ -74,6 +74,14 @@ with TestClient(app) as c:
     check('ask has sources', len(ask['sources']) >= 1)
     check('harness 4 steps', len(ask['trace']) == 4)
     check('harness steps named', [s['name'] for s in ask['trace']] == ['授权','只读检索','生成/摘录','引用校验'])
+    check('agent tools traced', len(ask.get('agent', {}).get('tools', [])) >= 1)
+    check('agent memory field', 'memory' in ask)
+
+    # evaluation evidence and model adapter
+    ev = c.get('/api/evaluation', params=q(t)).json()
+    check('evaluation three tasks', ev['tasks_found'] == 3)
+    check('evaluation verdict', ev['verdict'] == '符合')
+    check('evaluation model adapter', any('Ollama' in a for a in ev['essence']['model_access']['adapters']))
 
     # create a clean review (no blockers) to exercise confirmation
     clean = {

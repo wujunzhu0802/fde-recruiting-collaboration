@@ -48,6 +48,7 @@
       <a href="#/decision" data-page="decision"><span class="nav-icon">✓</span><span class="nav-label">人工确认</span></a>
       <a href="#/knowledge" data-page="knowledge"><span class="nav-icon">❓</span><span class="nav-label">知识库问答</span></a>
       <a href="#/audit" data-page="audit"><span class="nav-icon">▣</span><span class="nav-label">审计与轨迹</span></a>
+      <a href="#/evaluation" data-page="evaluation"><span class="nav-icon">◎</span><span class="nav-label">评价对照</span></a>
     </nav>
     <div class="side-foot">
       <div class="identity" id="identity"></div>
@@ -136,6 +137,16 @@
     <section id="page-audit" class="page" hidden>
       <div class="notice">所有操作记录演练身份、时间、规则版本与输入摘要；修改需新建记录，旧单与退回原因保留。</div>
       <div class="panel"><div class="panel-head"><h3>审计日志</h3></div><div id="audit-list"></div></div>
+    </section>
+
+    <section id="page-evaluation" class="page" hidden>
+      <div class="notice">按课程「智能体系统评价」三把标尺核查：<b>三任务交付物</b>、<b>六框架观察项</b>、<b>智能体本质三要素</b>。判定只证明“查到 / 未查到”，不替代对项目内容质量的评价。</div>
+      <div id="eval-verdict" class="verdict-card"></div>
+      <div class="eval-grid">
+        <div class="panel"><div class="panel-head"><h3>课程三任务交付物</h3><span class="muted" id="eval-task-count"></span></div><div id="eval-tasks"></div></div>
+        <div class="panel"><div class="panel-head"><h3>六框架实践（观察项）</h3><span class="muted">非必要条件</span></div><div id="eval-frameworks"></div></div>
+        <div class="panel"><div class="panel-head"><h3>智能体本质三要素</h3><span class="muted">可运行 / 模型 / 机制</span></div><div id="eval-essence"></div></div>
+      </div>
     </section>
 
     <section id="page-review" class="page" hidden>

@@ -1,7 +1,7 @@
 /* 招聘协同工作台前端 — hash 路由：可跳转、可后退、可深链、无构建步骤 */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
-let state = { user: null, reviews: [], summary: null, kb: [], audit: [], draft: null };
+let state = { user: null, reviews: [], summary: null, kb: [], audit: [], evaluation: null, draft: null };
 let authToken = sessionStorage.getItem('wb_token') || '';
 let routeSeq = 0;
 
@@ -89,8 +89,9 @@ async function refresh() {
   state.summary = await api('/api/summary');
   state.kb = await api('/api/knowledge');
   state.audit = await api('/api/audit');
+  state.evaluation = await api('/api/evaluation');
   if (!state.draft) state.draft = state.reviews[0] ? clone(state.reviews[0].body) : blankPayload();
-  renderOverview(); renderFeedback(); renderSchedule(); renderDecision(); renderAudit(); renderKB(); renderBriefForm();
+  renderOverview(); renderFeedback(); renderSchedule(); renderDecision(); renderAudit(); renderKB(); renderEvaluation(); renderBriefForm();
   if (parseRoute().name === 'review') renderRoute();
 }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -108,6 +109,7 @@ const ROUTES = {
   decision:['人工确认','阻断不可通过；修改需新建核对单','工作台 / 人工确认'],
   knowledge:['知识库问答','Harness 四步轨迹 · 原文摘录','工作台 / 知识库'],
   audit:['审计与轨迹','留痕、版本与人工决定','工作台 / 审计'],
+  evaluation:['智能体系统评价对照','三把标尺 · 查到 / 未查到的结构化证据','工作台 / 评价对照'],
   review:['核对单详情','一条核对单的完整证据与决定','工作台 / 核对单 / 详情']
 };
 function parseRoute() {
@@ -365,7 +367,8 @@ $('#ask-btn').addEventListener('click', async () => {
   const q = $('#ask-input').value.trim(); if (!q) { toast('请输入问题'); return; }
   try {
     const d = await api('/api/ask', { method:'POST', body:{ question:q } });
-    $('#ask-answer').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:8px;gap:8px"><b>${esc(d.mode)}</b><span class="muted">${d.sources.length} 条出处</span></div>
+    const agentMeta = d.agent ? `<div class="card-meta" style="margin-bottom:10px">智能体 ${esc(d.agent.agent.name)} · 工具 ${esc((d.agent.tools || []).join(' / '))} · 记忆 ${(d.memory || []).length} 条</div>` : '';
+    $('#ask-answer').innerHTML = `${agentMeta}<div style="display:flex;justify-content:space-between;margin-bottom:8px;gap:8px"><b>${esc(d.mode)}</b><span class="muted">${d.sources.length} 条出处${d.model && d.model.used ? ' · 模型已调用' : ''}</span></div>
       <div style="white-space:pre-wrap;font-size:12.5px">${esc(d.answer)}</div>
       ${d.sources.map(s => {
         const src = s.source_url
@@ -386,6 +389,50 @@ function renderAudit() {
       <td><span class="badge ${a.action === 'confirmed' ? 'confirmed' : (a.action === 'returned' ? 'returned' : 'draft')}">${esc(ACTION_CN[a.action] || a.action)}</span></td>
       <td><span class="muted">${esc(a.detail).slice(0, 120)}</span></td></tr>`).join('')}
   </tbody></table>`;
+}
+
+/* ---------- evaluation ---------- */
+function statusBadge(text, kind) {
+  const cls = kind === 'ok' ? 'confirmed' : (kind === 'warn' ? 'needs_review' : 'returned');
+  return `<span class="badge ${cls}">${esc(text)}</span>`;
+}
+function evalEssenceItem(name, found, detail, extra) {
+  return `<div class="eval-item compact">
+    <div class="card-top"><b>${esc(name)}</b>${statusBadge(found ? '已查到' : '未查到', found ? 'ok' : 'no')}</div>
+    <div class="muted" style="font-size:12px">${esc(detail)}</div>${extra || ''}</div>`;
+}
+function renderEvaluation() {
+  const e = state.evaluation;
+  if (!e) return;
+  const vClass = e.verdict === '符合' ? 'confirmed' : (e.verdict === '部分符合' ? 'needs_review' : 'returned');
+  $('#eval-verdict').innerHTML = `<div class="verdict-main">
+      <span class="muted">综合判定</span><h3 class="badge ${vClass}">${esc(e.verdict)}</h3>
+      <p>${esc(e.verdict_note)}</p></div>
+    <p class="muted">${esc(e.disclaimer)}</p>`;
+  $('#eval-task-count').textContent = `${e.tasks_found} / ${e.tasks.length} 已查到`;
+  $('#eval-tasks').innerHTML = e.tasks.map(d => `<div class="eval-item">
+      <div class="card-top"><b>${esc(d.title)}</b>${statusBadge(d.found ? '已查到' : '未查到', d.found ? 'ok' : 'no')}</div>
+      <div class="card-meta">${esc(d.path)}</div>
+      <p>${esc(d.excerpt || '')}</p>
+      ${d.found ? `<a class="btn-ghost sm" href="${esc(d.url)}" target="_blank" rel="noopener">查看原文 →</a>` : ''}
+    </div>`).join('');
+  $('#eval-frameworks').innerHTML = e.frameworks.map(f => {
+    const configured = f.status.includes('已配置');
+    return `<div class="eval-item compact">
+      <div class="card-top"><b>${esc(f.name)}</b>${statusBadge(configured ? '接口兼容' : '未接入', configured ? 'ok' : 'no')}</div>
+      <div class="muted" style="font-size:12px">${esc(f.note)}</div>
+    </div>`;
+  }).join('');
+  const s = e.essence;
+  $('#eval-essence').innerHTML = [
+    evalEssenceItem('可运行代码', s.code.found,
+      `${s.code.health} · ${s.code.runnable} · ${s.code.evidence.length} 个核心文件`),
+    evalEssenceItem('模型接入', s.model_access.found,
+      `${s.model_access.adapters.join(' / ')}；${s.model_access.note}`,
+      `<div class="card-meta">运行时配置：${s.model_access.configured ? '已配置' : '未配置'} · provider ${esc(s.model_access.provider)}</div>`),
+    evalEssenceItem('智能体机制', s.mechanisms.found,
+      `${s.mechanisms.items.length} 类机制：${s.mechanisms.items.map(i => i.name).join('、')}`),
+  ].join('');
 }
 
 /* ---------- decision ---------- */
