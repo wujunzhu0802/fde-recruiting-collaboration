@@ -1,8 +1,9 @@
-/* 招聘协同工作台前端 — 无构建步骤，围绕 fsg-recruiting 业务动线 */
+/* 招聘协同工作台前端 — hash 路由：可跳转、可后退、可深链、无构建步骤 */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
-let state = { user: null, reviews: [], summary: null, kb: [], draft: null };
+let state = { user: null, reviews: [], summary: null, kb: [], audit: [], draft: null };
 let authToken = sessionStorage.getItem('wb_token') || '';
+let routeSeq = 0;
 
 function withToken(path) {
   return path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
@@ -27,10 +28,17 @@ function toast(msg) {
 function esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+function fmtTime(ts) {
+  return ts ? new Date(ts * 1000).toLocaleString('zh-CN') : '—';
+}
 const ROLE_CN = { consultant:'招聘顾问', coordinator:'排期协调员', quality:'质量复核', client:'客户岗位负责人', engineer:'系统工程师' };
 const KIND_CN = { must:'必备', preferred:'偏好', clarify:'待澄清' };
+const STATE_CN = { draft:'草稿', needs_review:'待核对', ready_for_review:'待人工确认', confirmed:'已确认', returned:'已退回' };
+const STATUS_CN = { blocked:'存在阻断', needs_review:'待核对', ready_for_review:'待人工确认' };
+const ACTION_CN = { check:'核对', ask:'知识问答', confirmed:'确认通过', returned:'退回补充' };
 const CAN_CHECK = ['consultant', 'coordinator', 'quality'];
 const CAN_DECIDE = ['quality', 'client'];
+const OPEN_STATES = ['draft', 'needs_review'];
 
 /* ---------- auth ---------- */
 async function loadDemo() {
@@ -53,7 +61,9 @@ $('#login-form').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message); }
 });
 $('#logout').addEventListener('click', () => {
-  authToken = ''; sessionStorage.removeItem('wb_token'); location.reload();
+  authToken = ''; state.user = null; sessionStorage.removeItem('wb_token');
+  history.replaceState(null, '', '#/overview');
+  location.reload();
 });
 
 /* ---------- boot ---------- */
@@ -66,8 +76,10 @@ async function boot() {
     const h = await api('/api/health');
     $('#rule-pill').textContent = '规则 ' + h.rule_version;
     await refresh();
-    showPage('overview');
+    if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/overview');
+    renderRoute();
   } catch (err) {
+    state.user = null;
     $('#auth').hidden = false; $('#shell').hidden = true;
     if (authToken) toast('登录已过期，请重新登录');
   }
@@ -76,8 +88,10 @@ async function refresh() {
   state.reviews = await api('/api/reviews');
   state.summary = await api('/api/summary');
   state.kb = await api('/api/knowledge');
+  state.audit = await api('/api/audit');
   if (!state.draft) state.draft = state.reviews[0] ? clone(state.reviews[0].body) : blankPayload();
-  renderOverview(); renderFeedback(); renderSchedule(); renderAudit(); renderKB(); renderBriefForm();
+  renderOverview(); renderFeedback(); renderSchedule(); renderDecision(); renderAudit(); renderKB(); renderBriefForm();
+  if (parseRoute().name === 'review') renderRoute();
 }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function blankPayload() {
@@ -85,55 +99,181 @@ function blankPayload() {
            feedback:[], schedule:[], adapter_mode:'stub', model_mode:'disabled' };
 }
 
-/* ---------- navigation ---------- */
-const TITLES = {
-  overview:['工作台概览','需求澄清 → 反馈对照 → 排期 → 人工确认'],
-  brief:['岗位需求澄清','区分必备 / 偏好 / 待澄清，并标注原文出处'],
-  feedback:['面试反馈对照','每条反馈对齐岗位版本与条件编号'],
-  schedule:['排期核对','同一面试官时间不得重叠'],
-  knowledge:['知识库问答','Harness 四步轨迹 · 原文摘录'],
-  audit:['审计与轨迹','留痕、版本与人工决定']
+/* ---------- routing ---------- */
+const ROUTES = {
+  overview:['工作台概览','需求澄清 → 反馈对照 → 排期 → 人工确认','工作台 / 概览'],
+  brief:['岗位需求澄清','区分必备 / 偏好 / 待澄清，并标注原文出处','工作台 / 需求澄清'],
+  feedback:['面试反馈对照','每条反馈对齐岗位版本与条件编号','工作台 / 反馈对照'],
+  schedule:['排期核对','同一面试官时间不得重叠','工作台 / 排期'],
+  decision:['人工确认','阻断不可通过；修改需新建核对单','工作台 / 人工确认'],
+  knowledge:['知识库问答','Harness 四步轨迹 · 原文摘录','工作台 / 知识库'],
+  audit:['审计与轨迹','留痕、版本与人工决定','工作台 / 审计'],
+  review:['核对单详情','一条核对单的完整证据与决定','工作台 / 核对单 / 详情']
 };
-function showPage(name) {
-  $$('aside nav button').forEach(b => b.classList.toggle('active', b.dataset.page === name));
-  $$('.page').forEach(p => p.hidden = true);
-  $('#page-' + name).hidden = false;
-  $('#page-title').textContent = TITLES[name][0];
-  $('#page-sub').textContent = TITLES[name][1];
+function parseRoute() {
+  let raw = (location.hash || '').replace(/^#\/?/, '');
+  try { raw = decodeURIComponent(raw); } catch (e) { /* ignore malformed hash */ }
+  const [name, id] = raw.split('/');
+  if (name === 'review' && id) return { name:'review', id };
+  return ROUTES[name] ? { name, id:null } : { name:'overview', id:null };
 }
-$$('aside nav button').forEach(b => b.addEventListener('click', () => showPage(b.dataset.page)));
+function go(name, id) {
+  const target = '#/' + name + (id ? '/' + encodeURIComponent(id) : '');
+  if (location.hash === target) renderRoute();
+  else location.hash = target;
+}
+window.addEventListener('hashchange', renderRoute);
+async function renderRoute() {
+  if (!state.user) return;
+  const route = parseRoute();
+  const seq = ++routeSeq;
+  if (route.name === 'review') {
+    let r = state.reviews.find(x => x.id === route.id);
+    if (!r) {
+      try { r = await api('/api/reviews/' + encodeURIComponent(route.id)); state.reviews.unshift(r); }
+      catch (err) { r = null; }
+    }
+    if (seq !== routeSeq) return;
+    renderReview(r, route.id);
+  }
+  $$('aside nav a').forEach(a => {
+    const active = a.dataset.page === route.name || (route.name === 'review' && a.dataset.page === 'overview');
+    a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  $$('.page').forEach(p => p.hidden = true);
+  const page = $('#page-' + route.name);
+  if (page) page.hidden = false;
+  const meta = ROUTES[route.name] || ROUTES.overview;
+  $('#page-title').textContent = meta[0];
+  $('#page-sub').textContent = meta[1];
+  $('#breadcrumb').textContent = meta[2] + (route.name === 'review' ? ' · ' + route.id : '');
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goto]');
-  if (g) showPage(g.dataset.goto);
+  if (!g) return;
+  e.preventDefault();
+  go(g.dataset.goto);
 });
 
-/* ---------- overview ---------- */
+/* ---------- shared render helpers ---------- */
+function issuesHtml(issues) {
+  if (!issues || !issues.length) return '<div class="issue ok">✓ 未发现阻断问题，可进入人工确认。</div>';
+  return issues.map(i => `<div class="issue ${esc(i.severity)}"><span class="code">${esc(i.code)}</span><span>${esc(i.message)} <span class="muted">(${esc(i.field)})</span></span></div>`).join('');
+}
+function decisionActions(r, showNotice) {
+  if (!OPEN_STATES.includes(r.state)) {
+    return `<div class="issue ok">该核对单已${esc(STATE_CN[r.state] || r.state)}，如需修改请新建核对单。</div>`;
+  }
+  if (!CAN_DECIDE.includes(state.user.role)) {
+    return showNotice ? `<div class="notice" style="margin:14px 0 0">当前角色无确认权限；可用「质量复核」或「客户岗位负责人」账号登录体验。</div>` : '';
+  }
+  return `<div class="decision-actions">
+    <button class="btn-primary sm" data-decide="confirmed" data-rid="${esc(r.id)}">确认通过</button>
+    <button class="btn-ghost" data-decide="returned" data-rid="${esc(r.id)}">退回补充</button>
+  </div>`;
+}
+function reviewCard(r, showNotice) {
+  const b = r.body.brief;
+  return `<div class="card" data-state="${esc(r.state)}">
+    <div class="card-top">
+      <div>
+        <b>${esc(b.job_id)}</b> · v${esc(b.version)} <span class="badge ${esc(r.state)}">${esc(STATE_CN[r.state] || r.state)}</span>
+        <div class="card-meta">${esc(b.owner)} · ${esc(b.location)} · ${esc(r.actor)} · ${fmtTime(r.created)} · 修订 r${r.revision}</div>
+      </div>
+      <a class="btn-ghost" href="#/review/${encodeURIComponent(r.id)}">查看详情 →</a>
+    </div>
+    ${issuesHtml(r.result.issues)}
+    ${decisionActions(r, showNotice)}
+  </div>`;
+}
+function feedbackTable(r) {
+  const fb = r.body.feedback || [], byId = Object.fromEntries((r.body.brief.conditions || []).map(c => [c.id, c]));
+  return `<div class="panel">
+    <div class="panel-head"><h3>面试反馈对照（${esc(r.body.brief.job_id)} v${esc(r.body.brief.version)}）</h3><span class="muted">共 ${fb.length} 条</span></div>
+    ${fb.length ? `<table><thead><tr><th>反馈内容</th><th>引用版本</th><th>条件编号</th><th>记录位置</th><th>对照结果</th></tr></thead><tbody>
+    ${fb.map(f => {
+      const stale = f.brief_version !== r.body.brief.version, unknown = !byId[f.condition_id];
+      const cls = stale || unknown ? 'returned' : 'confirmed';
+      const txt = stale ? '旧版本 · 转人工' : (unknown ? '未对齐 · 转人工' : '已对齐');
+      return `<tr><td>${esc(f.text || '')}</td><td>v${esc(f.brief_version)}</td><td>${esc(f.condition_id)}</td><td>${esc(f.evidence_ref)}</td>
+        <td><span class="badge ${cls}">${txt}</span></td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="muted">该核对单没有面试反馈。</p>'}
+  </div>`;
+}
+function scheduleTable(r) {
+  const sc = r.body.schedule || [];
+  return `<div class="panel">
+    <div class="panel-head"><h3>面试官排期</h3><span class="muted">共 ${sc.length} 段</span></div>
+    ${sc.length ? `<table><thead><tr><th>面试官</th><th>开始</th><th>结束</th><th>状态</th></tr></thead><tbody>
+    ${sc.map((s, i) => {
+      const conflict = (r.result.issues || []).some(x => x.code === 'SCHEDULE_CONFLICT' && x.field === `schedule[${i}]`);
+      return `<tr><td>${esc(s.interviewer_id)}</td><td>${esc(s.start)}</td><td>${esc(s.end)}</td>
+        <td>${conflict ? '<span class="badge returned">时间重叠 · 需协调</span>' : '<span class="badge confirmed">正常</span>'}</td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="muted">该核对单没有排期记录。</p>'}
+  </div>`;
+}
+
+/* ---------- overview / decision ---------- */
 function renderOverview() {
   $('#stat-reviews').textContent = state.summary.reviews;
   $('#stat-audits').textContent = state.summary.audits;
-  $('#review-list').innerHTML = state.reviews.map(r => {
-    const issues = r.result.issues || [];
-    const open = r.state === 'draft' || r.state === 'needs_review';
-    return `<div class="card">
-      <div class="card-top">
-        <div><b>${esc(r.body.brief.job_id)}</b> · v${esc(r.body.brief.version)}
-          <span class="badge ${esc(r.state)}">${esc(r.state)}</span>
-          <div class="card-meta">${esc(r.body.brief.owner)} · ${esc(r.body.brief.location)} · ${esc(r.actor)} · ${new Date(r.created*1000).toLocaleString('zh-CN')} · 修订 r${r.revision}</div>
+  $('#review-list').innerHTML = state.reviews.map(r => reviewCard(r, false)).join('')
+    || '<div class="card muted">还没有核对单，去「岗位需求澄清」新建一张。</div>';
+}
+function renderDecision() {
+  const open = state.reviews.filter(r => OPEN_STATES.includes(r.state));
+  $('#decision-list').innerHTML = open.map(r => reviewCard(r, true)).join('')
+    || `<div class="card muted">${CAN_DECIDE.includes(state.user.role) ? '没有待确认的核对单。' : '当前角色无确认权限，可切换质量复核或客户岗位负责人账号体验。'}</div>`;
+}
+
+/* ---------- review detail ---------- */
+function renderReview(r, id) {
+  if (!r) {
+    $('#review-state').textContent = '';
+    $('#review-detail').innerHTML = `<div class="card muted">找不到核对单 ${esc(id)}，可能已被删除。<br><a href="#/overview" class="btn-ghost" style="margin-top:12px">返回列表</a></div>`;
+    return;
+  }
+  const b = r.body.brief;
+  $('#review-state').className = 'badge ' + r.state;
+  $('#review-state').textContent = STATE_CN[r.state] || r.state;
+  const related = state.audit.filter(a => (a.detail || '').includes(r.id)).slice(0, 8);
+  $('#review-detail').innerHTML = `
+    <div class="detail-grid">
+      <div class="panel">
+        <div class="panel-head"><h3>岗位简报</h3><span class="muted">${esc(b.job_id)} · v${esc(b.version)}</span></div>
+        <div class="kv">
+          <span>岗位负责人</span><span>${esc(b.owner)}</span>
+          <span>工作地点</span><span>${esc(b.location)}</span>
+          <span>招聘人数</span><span>${esc(b.headcount)}</span>
+          <span>来源编号</span><span>${esc(b.source_id)}</span>
+          <span>创建 / 修订</span><span>${fmtTime(r.created)} · r${r.revision}</span>
         </div>
-        <button class="btn-ghost" data-view="${esc(r.id)}">查看详情</button>
+        <div class="mini-head">岗位条件</div>
+        ${(b.conditions || []).map(c => `<div class="detail-cond">
+          <div class="row"><span><span class="badge ${esc(c.kind)}">${esc(KIND_CN[c.kind] || c.kind)}</span> <b>${esc(c.id)}</b> ${esc(c.text)}</span></div>
+          <div class="src">出处：${esc(c.source)}</div>
+        </div>`).join('') || '<p class="muted">没有岗位条件。</p>'}
       </div>
-      ${issues.length ? issues.map(i => `<div class="issue ${esc(i.severity)}"><span class="code">${esc(i.code)}</span><span>${esc(i.message)} <span class="muted">(${esc(i.field)})</span></span></div>`).join('')
-        : '<div class="issue" style="background:var(--green-l);color:var(--green-d)">✓ 无阻断问题，可进入人工确认</div>'}
-      ${open && CAN_DECIDE.includes(state.user.role) ? `<div style="margin-top:12px;display:flex;gap:8px">
-        <button class="btn-primary sm" data-decide="confirmed" data-rid="${esc(r.id)}">确认通过</button>
-        <button class="btn-ghost" data-decide="returned" data-rid="${esc(r.id)}">退回补充</button>
-      </div>` : ''}
+      <div class="panel">
+        <div class="panel-head"><h3>核对结论</h3><span class="badge ${esc(r.result.status)}">${esc(STATUS_CN[r.result.status] || r.result.status)}</span></div>
+        <div class="detail-stamp">规则 ${esc(r.result.rule_version)} · 输入摘要 ${esc((r.result.source_hash || '').slice(0, 14))}…</div>
+        ${issuesHtml(r.result.issues)}
+        ${decisionActions(r, true)}
+      </div>
+    </div>
+    <div class="panel">${feedbackTable(r).replace(/^<div class="panel">|<\/div>$/g, '')}</div>
+    <div class="panel">${scheduleTable(r).replace(/^<div class="panel">|<\/div>$/g, '')}</div>
+    <div class="panel">
+      <div class="panel-head"><h3>相关操作留痕</h3><span class="muted">共 ${related.length} 条</span></div>
+      ${related.length ? `<table><thead><tr><th>时间</th><th>身份</th><th>动作</th><th>详情</th></tr></thead><tbody>
+        ${related.map(a => `<tr><td>${fmtTime(a.ts)}</td><td>${esc(a.actor)}</td>
+          <td><span class="badge draft">${esc(ACTION_CN[a.action] || a.action)}</span></td>
+          <td><span class="muted">${esc(a.detail).slice(0, 140)}</span></td></tr>`).join('')}
+      </tbody></table>` : '<p class="muted">暂无相关操作留痕。</p>'}
     </div>`;
-  }).join('') || '<p class="muted">还没有核对单，去「岗位需求澄清」新建一张。</p>';
-  $$('[data-view]').forEach(b => b.addEventListener('click', () => {
-    const r = state.reviews.find(x=>x.id===b.dataset.view);
-    if (r) { state.draft = clone(r.body); renderBriefForm(); showPage('brief'); showCheckResult(r.result); }
-  }));
 }
 
 /* ---------- brief editor ---------- */
@@ -148,12 +288,12 @@ function renderBriefForm() {
     <div class="field-row"><label>来源编号</label><input id="f-src" value="${esc(b.source_id)}"></div>
     <div class="section-head" style="margin:14px 0 6px"><h3 style="font-size:13px">岗位条件</h3><button class="btn-ghost" id="add-cond">+ 添加条件</button></div>
     <div class="kind-legend"><span class="badge must">必备</span><span class="badge preferred">偏好</span><span class="badge clarify">待澄清</span><span class="muted" style="font-size:12px">每条都要有原文出处</span></div>
-    <div id="cond-list">${(b.conditions||[]).map((c,i)=>`
+    <div id="cond-list">${(b.conditions || []).map((c, i) => `
       <div class="cond">
         <div class="cond-head">
           <input type="text" value="${esc(c.id)}" data-c="id" placeholder="条件ID">
           <select data-c="kind">
-            ${['must','preferred','clarify'].map(k=>`<option value="${k}" ${c.kind===k?'selected':''}>${KIND_CN[k]}</option>`).join('')}
+            ${['must','preferred','clarify'].map(k => `<option value="${k}" ${c.kind === k ? 'selected' : ''}>${KIND_CN[k]}</option>`).join('')}
           </select>
           <button class="btn-ghost" data-del="${i}">删</button>
         </div>
@@ -169,16 +309,16 @@ function renderBriefForm() {
   }));
   $('#add-cond').addEventListener('click', () => {
     syncBriefFields();
-    state.draft.brief.conditions.push({ id:'C'+(state.draft.brief.conditions.length+1), kind:'preferred', text:'', source:'' });
+    state.draft.brief.conditions.push({ id:'C' + (state.draft.brief.conditions.length + 1), kind:'preferred', text:'', source:'' });
     renderBriefForm();
   });
 }
 function syncBriefFields() {
   const b = state.draft.brief;
   const map = { 'job_id':'job_id','ver':'version','f-owner':'owner','f-loc':'location','f-hc':'headcount','f-src':'source_id' };
-  for (const [id,key] of Object.entries(map)) {
+  for (const [id, key] of Object.entries(map)) {
     const el = document.getElementById(id);
-    if (el) b[key] = (key==='version'||key==='headcount') ? +el.value : el.value;
+    if (el) b[key] = (key === 'version' || key === 'headcount') ? +el.value : el.value;
   }
 }
 $('#run-check').addEventListener('click', async () => {
@@ -189,88 +329,70 @@ $('#run-check').addEventListener('click', async () => {
   };
   try {
     const r = await api('/api/reviews/check', { method:'POST', body:{ body:payload } });
-    showCheckResult(r.result); toast('核对单已生成：' + r.id);
+    showCheckResult(r.result, r.id); toast('核对单已生成：' + r.id);
     await refresh();
   } catch (err) { toast(err.message); }
 });
-function showCheckResult(result) {
-  const issues = result.issues || [];
+function showCheckResult(result, rid) {
   $('#check-result').innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <b>${esc(result.summary)}</b><span class="badge ${esc(result.status)}">${esc(result.status)}</span></div>
-    <div class="muted" style="font-size:11.5px;margin-bottom:8px">规则 ${esc(result.rule_version)} · 输入摘要 ${esc((result.source_hash||'').slice(0,12))}…</div>
-    ${issues.length ? issues.map(i=>`<div class="issue ${esc(i.severity)}"><span class="code">${esc(i.code)}</span><span>${esc(i.message)} <span class="muted">(${esc(i.field)})</span></span></div>`).join('')
-      : '<div class="issue" style="background:var(--green-l);color:var(--green-d)">✓ 未发现阻断问题，可进入人工确认。</div>'}`;
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px">
+      <b>${esc(result.summary)}</b><span class="badge ${esc(result.status)}">${esc(STATUS_CN[result.status] || result.status)}</span></div>
+    <div class="muted" style="font-size:11.5px;margin-bottom:8px">规则 ${esc(result.rule_version)} · 输入摘要 ${esc((result.source_hash || '').slice(0, 12))}…</div>
+    ${issuesHtml(result.issues)}
+    ${rid ? `<div class="result-foot"><a class="btn-ghost" href="#/review/${encodeURIComponent(rid)}">查看生成的核对单 →</a></div>` : ''}`;
 }
 
-/* ---------- feedback / schedule ---------- */
+/* ---------- feedback / schedule pages ---------- */
 function renderFeedback() {
   const r = state.reviews[0];
-  if (!r) { $('#feedback-view').innerHTML='<div class="card muted">暂无数据</div>'; return; }
-  const fb = r.body.feedback || [], byId = Object.fromEntries((r.body.brief.conditions||[]).map(c=>[c.id,c]));
-  $('#feedback-view').innerHTML = `<div class="panel">
-    <div class="panel-head"><h3>面试反馈对照（${esc(r.body.brief.job_id)} v${esc(r.body.brief.version)}）</h3><span class="muted">共 ${fb.length} 条</span></div>
-    <table><thead><tr><th>反馈内容</th><th>引用版本</th><th>条件编号</th><th>记录位置</th><th>对照结果</th></tr></thead><tbody>
-    ${fb.map(f=>{
-      const stale = f.brief_version !== r.body.brief.version, unknown = !byId[f.condition_id];
-      const cls = stale||unknown ? 'returned' : 'confirmed';
-      const txt = stale ? '旧版本 · 转人工' : (unknown ? '未对齐 · 转人工' : '已对齐');
-      return `<tr><td>${esc(f.text||'')}</td><td>v${esc(f.brief_version)}</td><td>${esc(f.condition_id)}</td><td>${esc(f.evidence_ref)}</td>
-        <td><span class="badge ${cls}">${txt}</span></td></tr>`;
-    }).join('')}</tbody></table></div>`;
+  $('#feedback-view').innerHTML = r ? feedbackTable(r) : '<div class="card muted">暂无数据</div>';
 }
 function renderSchedule() {
   const r = state.reviews[0];
-  if (!r) { $('#schedule-view').innerHTML='<div class="card muted">暂无数据</div>'; return; }
-  const sc = r.body.schedule || [];
-  $('#schedule-view').innerHTML = `<div class="panel">
-    <div class="panel-head"><h3>面试官排期</h3><span class="muted">共 ${sc.length} 段</span></div>
-    <table><thead><tr><th>面试官</th><th>开始</th><th>结束</th><th>状态</th></tr></thead><tbody>
-    ${sc.map((s,i)=>{
-      const conflict = (r.result.issues||[]).some(x=>x.code==='SCHEDULE_CONFLICT' && x.field===`schedule[${i}]`);
-      return `<tr><td>${esc(s.interviewer_id)}</td><td>${esc(s.start)}</td><td>${esc(s.end)}</td>
-        <td>${conflict?'<span class="badge returned">时间重叠 · 需协调</span>':'<span class="badge confirmed">正常</span>'}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+  $('#schedule-view').innerHTML = r ? scheduleTable(r) : '<div class="card muted">暂无数据</div>';
 }
 
 /* ---------- knowledge ---------- */
 function renderKB() {
   $('#kb-list').innerHTML = state.kb.map(p => `<div class="card kb-card">
-    <div class="card-top"><b>${esc(p.title)}</b><span class="badge ${p.tier==='pro'?'preferred':'confirmed'}">${p.tier==='pro'?'专业':'基础'}</span></div>
-    <p>${esc(p.body)}</p><div>${(p.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+    <div class="card-top"><b>${esc(p.title)}</b><span class="badge ${p.tier === 'pro' ? 'preferred' : 'confirmed'}">${p.tier === 'pro' ? '专业' : '基础'}</span></div>
+    <p>${esc(p.body)}</p><div>${(p.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
     <div class="card-meta">${esc(p.id)} · ${esc(p.tier)}</div></div>`).join('');
 }
 $('#ask-btn').addEventListener('click', async () => {
   const q = $('#ask-input').value.trim(); if (!q) { toast('请输入问题'); return; }
   try {
     const d = await api('/api/ask', { method:'POST', body:{ question:q } });
-    $('#ask-answer').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>${esc(d.mode)}</b><span class="muted">${d.sources.length} 条出处</span></div>
+    $('#ask-answer').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:8px;gap:8px"><b>${esc(d.mode)}</b><span class="muted">${d.sources.length} 条出处</span></div>
       <div style="white-space:pre-wrap;font-size:12.5px">${esc(d.answer)}</div>
-      ${d.sources.map(s=>`<div class="card-meta" style="margin-top:8px">出处：${esc(s.page_id)} ${esc(s.title)} · 匹配 ${s.score}</div>`).join('')}`;
-    $('#ask-trace').innerHTML = (d.trace||[]).map(t=>`<div class="trace-step ${t.ok?'ok':'no'}">
+      ${d.sources.map(s => `<div class="card-meta" style="margin-top:8px">出处：${esc(s.page_id)} ${esc(s.title)} · 匹配 ${s.score}</div>`).join('')}`;
+    $('#ask-trace').innerHTML = (d.trace || []).map(t => `<div class="trace-step ${t.ok ? 'ok' : 'no'}">
       <span class="n">${t.step}</span><div><b>${esc(t.name)}</b><small>${esc(t.detail)}</small></div></div>`).join('');
   } catch (err) { toast(err.message); }
 });
+$('#ask-input').addEventListener('keydown', e => { if (e.key === 'Enter') $('#ask-btn').click(); });
 
 /* ---------- audit ---------- */
-async function renderAudit() {
-  const list = await api('/api/audit');
+function renderAudit() {
   $('#audit-list').innerHTML = `<table><thead><tr><th>时间</th><th>身份</th><th>角色</th><th>动作</th><th>详情</th></tr></thead><tbody>
-    ${list.map(a=>`<tr><td>${new Date(a.ts*1000).toLocaleString('zh-CN')}</td><td>${esc(a.actor)}</td><td>${esc(a.role)}</td>
-      <td><span class="badge ${a.action==='confirmed'?'confirmed':(a.action==='returned'?'returned':'draft')}">${esc(a.action)}</span></td>
-      <td><span class="muted">${esc(a.detail).slice(0,120)}</span></td></tr>`).join('')}</tbody></table>`;
+    ${state.audit.map(a => `<tr><td>${fmtTime(a.ts)}</td><td>${esc(a.actor)}</td><td>${esc(a.role)}</td>
+      <td><span class="badge ${a.action === 'confirmed' ? 'confirmed' : (a.action === 'returned' ? 'returned' : 'draft')}">${esc(ACTION_CN[a.action] || a.action)}</span></td>
+      <td><span class="muted">${esc(a.detail).slice(0, 120)}</span></td></tr>`).join('')}
+  </tbody></table>`;
 }
 
 /* ---------- decision ---------- */
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-decide]'); if (!b) return;
+  e.preventDefault();
   const rid = b.dataset.rid, dec = b.dataset.decide;
   const note = prompt(dec === 'confirmed' ? '确认意见：' : '退回原因：', dec === 'confirmed' ? '核对通过' : '请补充材料');
   if (!note) return;
-  const r = state.reviews.find(x=>x.id===rid);
+  const r = state.reviews.find(x => x.id === rid);
+  if (!r) { toast('核对单不存在'); return; }
   try {
     await api(`/api/reviews/${rid}/decision`, { method:'POST', body:{ revision:r.revision, decision:dec, note } });
-    toast('已' + (dec==='confirmed'?'确认':'退回'));
+    toast('已' + (dec === 'confirmed' ? '确认' : '退回'));
     await refresh();
   } catch (err) { toast(err.message); }
 });

@@ -115,10 +115,17 @@ with TestClient(app) as c:
     summary = c.get('/api/summary', params=q(t)).json()
     check('summary counts', summary['reviews'] >= 2 and summary['audits'] >= 3)
 
-    # static assets
-    check('index page', c.get('/').status_code == 200)
-    check('app.js', c.get('/assets/app.js').status_code == 200)
-    check('style.css', c.get('/assets/style.css').status_code == 200)
+    # static assets and client-side routing contract
+    index = c.get('/')
+    js = c.get('/assets/app.js')
+    css = c.get('/assets/style.css')
+    check('index page', index.status_code == 200)
+    check('app.js', js.status_code == 200)
+    check('style.css', css.status_code == 200)
+    check('nav anchors', 'href="#/brief"' in index.text and 'href="#/decision"' in index.text)
+    check('hash router', 'hashchange' in js.text and 'parseRoute' in js.text)
+    check('review deep link', '#/review/' in js.text)
+    check('color tokens', '--primary' in css.text and '--accent' in css.text)
 
 print(f'\nSUMMARY: {PASS} passed, {FAIL} failed')
 if FAIL:

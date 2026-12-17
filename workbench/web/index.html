@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101b33">
 <title>招聘协同工作台 · 需求澄清与面试协同</title>
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/style.css?v=2">
 </head>
 <body>
 <div id="auth" class="auth-wrap">
@@ -35,14 +36,18 @@
 
 <div id="shell" class="shell" hidden>
   <aside class="sidebar">
-    <div class="side-brand"><span class="brand-mark sm">FSG</span><div>招聘协同工作台<small>fsg-recruiting</small></div></div>
-    <nav>
-      <button data-page="overview" class="active"><span>◫</span>工作台概览</button>
-      <button data-page="brief"><span>▤</span>岗位需求澄清</button>
-      <button data-page="feedback"><span>◈</span>面试反馈对照</button>
-      <button data-page="schedule"><span>▦</span>排期核对</button>
-      <button data-page="knowledge"><span>❓</span>知识库问答</button>
-      <button data-page="audit"><span>▣</span>审计与轨迹</button>
+    <a class="side-brand" href="#/overview">
+      <span class="brand-mark sm">FSG</span>
+      <span class="side-brand-text">招聘协同工作台<small>fsg-recruiting</small></span>
+    </a>
+    <nav aria-label="主导航">
+      <a href="#/overview" data-page="overview"><span class="nav-icon">◫</span><span class="nav-label">工作台概览</span></a>
+      <a href="#/brief" data-page="brief"><span class="nav-icon">▤</span><span class="nav-label">岗位需求澄清</span></a>
+      <a href="#/feedback" data-page="feedback"><span class="nav-icon">◈</span><span class="nav-label">面试反馈对照</span></a>
+      <a href="#/schedule" data-page="schedule"><span class="nav-icon">▦</span><span class="nav-label">排期核对</span></a>
+      <a href="#/decision" data-page="decision"><span class="nav-icon">✓</span><span class="nav-label">人工确认</span></a>
+      <a href="#/knowledge" data-page="knowledge"><span class="nav-icon">❓</span><span class="nav-label">知识库问答</span></a>
+      <a href="#/audit" data-page="audit"><span class="nav-icon">▣</span><span class="nav-label">审计与轨迹</span></a>
     </nav>
     <div class="side-foot">
       <div class="identity" id="identity"></div>
@@ -53,8 +58,12 @@
 
   <main class="main">
     <header class="topbar">
-      <div><h2 id="page-title">工作台概览</h2><p id="page-sub"></p></div>
-      <div class="top-meta"><span class="pill" id="rule-pill"></span><span class="pill ghost" id="mode-pill">合成演练</span></div>
+      <div class="topbar-title">
+        <div class="crumb" id="breadcrumb">工作台 / 概览</div>
+        <h2 id="page-title">工作台概览</h2>
+        <p id="page-sub"></p>
+      </div>
+      <div class="top-meta"><span class="pill" id="rule-pill"></span><span class="pill ghost">合成演练</span></div>
     </header>
 
     <section id="page-overview" class="page">
@@ -75,7 +84,7 @@
         <div class="arrow">→</div>
         <div class="flow-step"><span>4</span><b>人工确认</b><small>阻断不可通过</small></div>
       </div>
-      <div class="section-head"><h3>核对单</h3><button class="btn-primary sm" data-goto="brief">+ 新建核对</button></div>
+      <div class="section-head"><h3>核对单</h3><a href="#/brief" class="btn-primary sm">+ 新建核对</a></div>
       <div id="review-list" class="card-list"></div>
     </section>
 
@@ -104,6 +113,11 @@
       <div id="schedule-view"></div>
     </section>
 
+    <section id="page-decision" class="page" hidden>
+      <div class="notice">只有质量复核与客户岗位负责人可以确认。存在阻断问题的核对单不能确认通过；退回后需新建核对单，旧单保留。</div>
+      <div id="decision-list" class="card-list"></div>
+    </section>
+
     <section id="page-knowledge" class="page" hidden>
       <div class="notice">知识问答走固定 Harness 轨迹：<b>授权 → 只读检索 → 原文摘录 → 引用校验</b>。未接模型时明确返回摘录，依据不足则拒答。</div>
       <div class="ask-box">
@@ -123,10 +137,18 @@
       <div class="notice">所有操作记录演练身份、时间、规则版本与输入摘要；修改需新建记录，旧单与退回原因保留。</div>
       <div class="panel"><div class="panel-head"><h3>审计日志</h3></div><div id="audit-list"></div></div>
     </section>
+
+    <section id="page-review" class="page" hidden>
+      <div class="detail-toolbar">
+        <a href="#/overview" class="btn-ghost">← 返回核对单列表</a>
+        <span id="review-state" class="badge"></span>
+      </div>
+      <div id="review-detail"></div>
+    </section>
   </main>
 </div>
 
 <div id="toast" class="toast" hidden></div>
-<script src="/assets/app.js"></script>
+<script src="/assets/app.js?v=2"></script>
 </body>
 </html>
